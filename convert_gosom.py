@@ -71,6 +71,11 @@ def main():
     rows, seen = [], set()
     with open(a.src, encoding="utf-8-sig", errors="replace", newline="") as f:
         rd = csv.DictReader(f)
+        if not rd.fieldnames:            # the scraper writes an empty file when it found nothing
+            print("ERROR: no usable listings: the scraper returned an empty file. The search returned nothing, "
+                  "or Google blocked the scraper (CAPTCHA/consent page). Stop and retry later with fewer queries.",
+                  file=sys.stderr)
+            sys.exit(4)
         missing = REQUIRED - set(rd.fieldnames or [])
         if missing:
             fail(f"{a.src} does not look like google-maps-scraper CSV output (missing: {', '.join(sorted(missing))})")

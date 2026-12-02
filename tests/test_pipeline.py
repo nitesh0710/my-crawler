@@ -180,6 +180,10 @@ class PipelineTest(unittest.TestCase):
             g.write(f.readline())
         r = run(["convert_gosom.py", "leads", empty, os.path.join(self.tmp, "e.csv")], self.env)
         self.assertEqual(r.returncode, 4); self.assertIn("no usable listings", r.stderr)
+        blank = os.path.join(self.tmp, "blank_maps.csv")             # what the scraper writes when it finds nothing
+        open(blank, "w").close()
+        r = run(["convert_gosom.py", "leads", blank, os.path.join(self.tmp, "b.csv")], self.env)
+        self.assertEqual(r.returncode, 4); self.assertIn("no usable listings", r.stderr)
 
     @unittest.skipUnless(has_playwright(), "browser fallback not installed (requirements-browser.txt)")
     def test_browser_fallback(self):

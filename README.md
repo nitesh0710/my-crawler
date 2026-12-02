@@ -130,6 +130,14 @@ CSV mode with lists you are allowed to use.
 Set your name once by copying `settings.example.json` to `settings.local.json` (ignored by Git), or set
 `SENDER_NAME` and `BRAND_NAME`. Numbers in `do_not_contact.csv` or `tracker.csv` in this folder are skipped.
 
+## Troubleshooting
+
+- **`py` is not recognized**: install Python 3.12 from python.org (tick "Add python.exe to PATH" and the launcher),
+  or use `python -m venv .venv` instead.
+- **`pip install -r requirements-browser.txt` fails with "No such file or directory" on a long path**: Playwright
+  has deeply nested files. Clone to a short folder such as `C:\my-crawler`, or enable Windows long paths.
+- **Exit code 4 in Maps mode**: the scraper returned no listings (no results, or Google blocked it). CSV mode still works.
+
 ## Tests
 
 ```powershell
