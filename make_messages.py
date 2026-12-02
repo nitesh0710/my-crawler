@@ -13,13 +13,14 @@ import argparse, csv, json, os, re
 from urllib.parse import quote
 
 from deps import fail
+from markets import country, phone
 from make_packs import region_of
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 def load_settings(path):
-    s = {"sender_name": "", "brand_name": "", "country_code": "91"}
+    s = {"sender_name": "", "brand_name": ""}
     if path and os.path.isfile(path):
         with open(path, encoding="utf-8-sig") as f:
             s.update({k: str(v) for k, v in json.load(f).items()})
@@ -28,25 +29,17 @@ def load_settings(path):
     return s
 
 
-def blocked_numbers(*paths):
+def blocked_numbers(region, *paths):
     out = set()
     for p in paths:
         if p and os.path.isfile(p):
             with open(p, encoding="utf-8-sig", newline="") as f:
                 for row in csv.reader(f):
                     for cell in row:
-                        d = re.sub(r"\D", "", cell)
-                        if len(d) >= 10:
-                            out.add(d[-10:])
+                        d = phone(cell, region)
+                        if d:
+                            out.add(d)
     return out
-
-
-def mobile(phone, cc):
-    d = re.sub(r"\D", "", phone or "")
-    if cc == "91":
-        d = d[-10:] if len(d) >= 10 else d
-        return d if re.fullmatch(r"[6-9]\d{9}", d) else ""
-    return d if 8 <= len(d) <= 15 else ""
 
 
 def main():
@@ -67,11 +60,14 @@ def main():
         rows = list(csv.DictReader(f))
     if rows and not {"Company", "Phone"} <= set(rows[0]):
         fail(f"{a.leads} needs Company and Phone columns")
-    blocked = blocked_numbers(a.do_not_contact, a.tracker)
+    blocks = {}
     cands, seen = [], set()
     for r in rows:
-        ph = mobile(r.get("Phone"), s["country_code"])
-        if not ph or ph[-10:] in blocked or ph in seen:
+        region = country(r.get("Country")).alpha_2
+        if region not in blocks:
+            blocks[region] = blocked_numbers(region, a.do_not_contact, a.tracker)
+        ph = phone(r.get("Phone"), region)
+        if not ph or ph in blocks[region] or ph in seen:
             continue
         seen.add(ph)
         cands.append((ph, r))
@@ -86,14 +82,14 @@ def main():
     for i, (ph, r) in enumerate(picks, 1):
         company = r["Company"].split("|")[0].split(" - ")[0].strip()
         vals = {"sender": s["sender_name"], "brand": s["brand_name"], "company": company,
-                "city": r.get("City", ""), "region": region_of(r.get("City", "")) or r.get("City", ""),
+                "city": r.get("City", ""), "region": region_of(r.get("City", ""), r.get("Country")) or r.get("City", ""),
                 "trade": r.get("Trade") or r.get("Buyer_Type") or "your products"}
         try:
             msg = template.format(**vals)
         except KeyError as e:
             fail(f"unknown placeholder {e} in {a.template}")
-        link = f"https://wa.me/{s['country_code']}{ph}?text={quote(msg)}" if len(ph) == 10 else f"https://wa.me/{ph}?text={quote(msg)}"
-        md += [f"## {i}. {r['Company']}", f"{r.get('City', '')} · +{s['country_code']} {ph}\n",
+        link = f"https://wa.me/{ph[1:]}?text={quote(msg)}"
+        md += [f"## {i}. {r['Company']}", f"{r.get('City', '')} · {ph}\n",
                "> " + msg.replace("\n", "\n> ") + "\n", f"[Open in WhatsApp]({link})\n"]
         out.append({"No": i, "Company": r["Company"], "City": r.get("City", ""), "Phone": ph,
                     "WhatsApp_Link": link, "Message": msg})

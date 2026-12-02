@@ -33,6 +33,16 @@ Optional, for websites that only show content with JavaScript:
 
 ## Run
 
+**Default: Google Maps discovery in the United States.** Install the external scraper as described below, then run one of these PowerShell commands. One run targets one country. Use any ISO 3166-1 alpha-2 code. Actual listings depend on Maps coverage.
+
+```powershell
+.\run_pipeline.ps1 -Search "industrial pump manufacturers in Cleveland, Ohio" -Name Ohio
+.\run_pipeline.ps1 -Country GB -Search "industrial pump manufacturers in Manchester" -Name UK
+.\run_pipeline.ps1 -Country IN -Queries .\examples\queries.txt -Name India
+```
+
+With no search argument, the runner uses the queries in `examples/queries.txt`. Use one topic per line, optionally with a city and a `{country}` placeholder. The runner inserts the selected country's name into the query or appends it. Use a separate query file or run for each market. The importer excludes listings whose structured address identifies a different country. If the address omits the country, the selected country is assumed.
+
 **1. Demo (offline, about 10 seconds).** Runs the whole pipeline on fictional websites served locally.
 All demo companies, domains (`.example`) and phone numbers (`90000 0000x`) are made up; don't send the demo drafts.
 
@@ -63,6 +73,7 @@ The script stops with a non-zero exit code if any step fails.
 | `Company` | yes | also accepted: `Name`, `Company Name` |
 | `Website` | yes (may be empty per row) | `https://acme.com`, `acme.com` or `www.acme.com`; also accepted: `URL`, `Site` |
 | `Phone` | no | used for de-duplication and WhatsApp drafts |
+| `Country` | no | Two-letter ISO code per row. Defaults to the run country (US). For an older India-only CSV, pass `-Country IN`. |
 | `City` | no | used for regional packs |
 | `Trade` | no | what the company does; also accepted: `Query` |
 
@@ -78,7 +89,7 @@ Everything for a run goes to `output\<Name>\`:
 | --- | --- |
 | `<Name>.csv`, `<Name>.xlsx` | the enriched, cleaned master list (Excel has an About sheet) |
 | `packs\<Name>_All.xlsx` | all rows with a phone or email, most complete first |
-| `packs\<Name>_<Region>.xlsx`, `packs\<Name>_Sample_<Region>.xlsx` | per-region packs and 20-row samples (Indian cities; edit `REGION` in `make_packs.py` for other markets) |
+| `packs\<Name>_<Region>.xlsx`, `packs\<Name>_Sample_<Region>.xlsx` | per-region packs and 20-row samples (country-code packs worldwide, with regional packs for known Indian cities) |
 | `messages\messages_1-20.md/.csv` | WhatsApp drafts with wa.me links (only with `-Messages`) |
 | `work\` | intermediate files (merged input, raw Maps results) |
 
@@ -111,8 +122,10 @@ open-source program that is **not included** in this repository.
    https://github.com/gosom/google-maps-scraper/releases
 2. Save it as `tools\google-maps-scraper.exe` in this folder (ignored by Git), or pass `-ScraperExe <path>`,
    or set the `GMAPS_SCRAPER_EXE` environment variable.
-3. Write one search per line in a text file, e.g. `plastic moulding company in Pune, India`
+3. Write one search per line in a text file, e.g. `plastic moulding companies in {country}`
    (see [`examples/queries.txt`](examples/queries.txt)).
+
+Phones are normalized to international E.164 format. Use international numbers in shared opt-out lists. GSTIN is extracted for Indian listings.
 
 The runner calls `google-maps-scraper.exe -input <queries> -results <csv> -depth 1 -c 2 -exit-on-inactivity 3m`
 with telemetry disabled, then `convert_gosom.py` turns the result into the CSV-mode input. The adapter is

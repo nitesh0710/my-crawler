@@ -41,7 +41,7 @@ class PipelineTest(unittest.TestCase):
     def setUpClass(cls):
         cls.server, proxy = demo_server.start()
         cls.env = dict(os.environ, HTTP_PROXY=proxy, HTTPS_PROXY=proxy, NO_PROXY="127.0.0.1,localhost",
-                       PYTHONIOENCODING="utf-8", SENDER_NAME="Test Sender", BRAND_NAME="Test Brand")
+                       CRAWLER_COUNTRY="IN", PYTHONIOENCODING="utf-8", SENDER_NAME="Test Sender", BRAND_NAME="Test Brand")
         cls.tmp = tempfile.mkdtemp(prefix="my crawler test ")      # space in the path on purpose
         cls.src = os.path.join(cls.tmp, "my companies.csv")
         shutil.copy(os.path.join(ROOT, "examples", "companies.csv"), cls.src)
@@ -79,7 +79,7 @@ class PipelineTest(unittest.TestCase):
         acme = rows["Acme Fans Pvt Ltd"]
         self.assertEqual(acme["Email"], "sales@acme-fans.example")        # only present in a mailto link
         self.assertEqual(acme["Contact_Page"], "http://acme-fans.example/contact.html")
-        self.assertEqual(acme["Extra_Phones"], "9000000011")
+        self.assertEqual(acme["Extra_Phones"], "+919000000011")
         self.assertEqual(acme["GSTIN"], "27ABCDE1234F1Z5")
         self.assertEqual(acme["Products"], "Ceiling Fans; Exhaust Fans; Industrial Fans")
         self.assertEqual(acme["LinkedIn"], "https://www.linkedin.com/company/acme-fans-example")
@@ -132,7 +132,7 @@ class PipelineTest(unittest.TestCase):
         drafts = read(os.path.join(out, "messages", "messages_1-3.csv"))
         self.assertEqual(len(drafts), 3)
         self.assertTrue(all("Test Sender" in d["Message"] and "Test Brand" in d["Message"] for d in drafts))
-        self.assertNotIn("9000000002", [d["Phone"] for d in drafts])
+        self.assertNotIn("+919000000002", [d["Phone"] for d in drafts])
         self.assertTrue(all(d["WhatsApp_Link"].startswith("https://wa.me/91") for d in drafts))
 
     def test_clear_errors(self):
@@ -163,7 +163,7 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         rows = read(out)
         self.assertEqual([x["Company"] for x in rows], ["Acme Fans Pvt Ltd", "Bharat Motors"])  # dup + no-phone dropped
-        self.assertEqual(rows[0]["Phone"], "9000000001")
+        self.assertEqual(rows[0]["Phone"], "+919000000001")
         self.assertEqual(rows[0]["City"], "Pune")              # from complete_address JSON
         self.assertEqual(rows[0]["Category"], "4.7")           # rating normalised
         self.assertEqual(rows[0]["Query"], "Fan manufacturer") # UUID input_id -> Maps category
@@ -224,6 +224,22 @@ class RunnerTest(unittest.TestCase):
         r = self.ps("-Mode", "maps", "-ScraperExe", os.path.join(self.tmp, "no such dir", "scraper.exe"), "-OutDir", self.tmp)
         self.assertEqual(r.returncode, 2)
         self.assertIn("github.com/gosom/google-maps-scraper/releases", r.stdout)
+
+    def test_default_maps_search(self):
+        # Simulate the documented scraper CLI locally. No live discovery or enrichment requests.
+        from pathlib import Path
+        tmp = Path(self.tmp)
+        raw = tmp / "fixture.csv"
+        raw.write_text('title,phone,website,address,complete_address\nOhio Pumps,202-555-0142,,,\n')
+        scraper = tmp / "fake scraper.cmd"
+        scraper.write_text('@echo off\ncopy /Y "%~2" "%~dp0query.txt" >nul\n'
+                           'copy /Y "%~dp0fixture.csv" "%~4" >nul\nexit /b %ERRORLEVEL%\n')
+        result = self.ps("-Search", "pump suppliers in Ohio", "-ScraperExe", str(scraper),
+                         "-NoMx", "-OutDir", self.tmp)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual((tmp / "query.txt").read_text().strip(), "pump suppliers in Ohio, United States")
+        rows = read(tmp / "Leads" / "Leads.csv")
+        self.assertEqual((rows[0]["Country"], rows[0]["Phone"]), ("US", "+12025550142"))
 
     def test_missing_input_fails(self):
         r = self.ps("-InputCsv", os.path.join(self.tmp, "missing file.csv"), "-OutDir", self.tmp)

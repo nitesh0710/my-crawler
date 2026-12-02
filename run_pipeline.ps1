@@ -12,7 +12,9 @@
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet("csv", "maps")][string]$Mode = "csv",
+    [ValidateSet("csv", "maps")][string]$Mode = "maps",
+    [string]$Country = "US",
+    [string]$Search,
     [string]$InputCsv,
     [string]$Queries,
     [string]$ScraperExe = $env:GMAPS_SCRAPER_EXE,
@@ -40,6 +42,9 @@ if (-not (Test-Path -LiteralPath $py)) {
     Write-Host "  .venv\Scripts\python.exe -m pip install -r requirements.txt"
     exit 3
 }
+if ($InputCsv -and -not $PSBoundParameters.ContainsKey("Mode")) { $Mode = "csv" }
+if ($Search -and $Queries) { Write-Host "ERROR: Choose -Search or -Queries"; exit 2 }
+if (($Mode -eq "maps" -and $InputCsv) -or (($Mode -eq "csv" -or $Demo) -and ($Search -or $Queries))) { Write-Host "ERROR: Conflicting input modes"; exit 2 }
 $InputCsv = if ($InputCsv) { Get-FullPath $InputCsv } else { Join-Path $root "examples\companies.csv" }
 $Queries = if ($Queries) { Get-FullPath $Queries } else { Join-Path $root "examples\queries.txt" }
 $OutDir = if ($OutDir) { Get-FullPath $OutDir } else { Join-Path $root "output" }
@@ -58,7 +63,9 @@ function Invoke-Step([string]$Label, [string[]]$ArgList) {
 
 $code = 0
 $server = $null
+$previousCountry = $env:CRAWLER_COUNTRY
 try {
+    $env:CRAWLER_COUNTRY = if ($Demo) { "IN" } else { $Country }
     if ($Demo) {
         $l = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0); $l.Start(); $port = $l.LocalEndpoint.Port; $l.Stop()
         $server = Start-Process -FilePath $py -ArgumentList @("`"$(Join-Path $root 'demo_server.py')`"", "--port", $port) -PassThru -WindowStyle Hidden
@@ -91,7 +98,12 @@ try {
             Write-Host "  The CSV mode needs no scraper:  .\run_pipeline.ps1 -InputCsv your_companies.csv"
             $code = 2; throw "scraper missing"
         }
-        if (-not (Test-Path -LiteralPath $Queries)) { $code = 2; throw "query file not found: $Queries" }
+        if (-not $Search -and -not (Test-Path -LiteralPath $Queries)) { $code = 2; throw "query file not found: $Queries" }
+        $scoped = Join-Path $work "maps_queries.txt"
+        $queryArgs = @((Join-Path $root "markets.py"), "--country", $Country, "--out", $scoped)
+        if ($Search) { $queryArgs += @("--search", $Search) } else { $queryArgs += @("--queries", $Queries) }
+        Invoke-Step "prepare country-specific searches" $queryArgs
+        $Queries = $scoped
         $raw = Join-Path $work "maps_raw.csv"
         Remove-Item -LiteralPath $raw -ErrorAction SilentlyContinue
         Write-Host "== Google Maps discovery ($exe)" -ForegroundColor Cyan
@@ -125,6 +137,7 @@ catch {
     Write-Host "ERROR: $($_.Exception.Message)" -ForegroundColor Red
 }
 finally {
+    $env:CRAWLER_COUNTRY = $previousCountry
     if ($server -and -not $server.HasExited) { Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue }
     if ($Demo) { Remove-Item Env:HTTP_PROXY, Env:HTTPS_PROXY, Env:NO_PROXY -ErrorAction SilentlyContinue }
 }

@@ -3,13 +3,13 @@
 Usage: python make_packs.py <enriched.csv> [--out packs] [--name Leads] [--sample 20]
 
 Writes <out>/<name>_All.xlsx, one <name>_<Region>.xlsx per region with rows, and
-<name>_Sample_<Region>.xlsx (the most complete rows first). Regions are Indian cities by default;
-edit REGION below for other markets. Rows whose city is not in REGION stay in the _All file only.
+<name>_Sample_<Region>.xlsx (the most complete rows first). Packs use country codes, with regional groups for known Indian cities.
 Re-running replaces this name's earlier pack files in <out>; other files are left alone.
 """
 import argparse, csv, glob, os
 
 from deps import fail, require
+from markets import country
 
 REGION = {
     "North": ["Delhi", "New Delhi", "Noida", "Faridabad", "Ludhiana", "Jaipur", "Gurugram", "Ghaziabad", "Kanpur", "Lucknow"],
@@ -18,7 +18,7 @@ REGION = {
     "East": ["Kolkata", "Howrah"],
     "Central": ["Indore", "Nagpur"],
 }
-COLS = ["Company", "Trade", "City", "Phone", "Extra_Phones", "Email", "Email_Valid", "Website",
+COLS = ["Company", "Country", "Trade", "City", "Phone", "Extra_Phones", "Email", "Email_Valid", "Website",
         "Products", "Employees", "GSTIN", "LinkedIn", "Facebook", "Instagram", "Contact_Page", "Rating"]
 
 
@@ -27,11 +27,14 @@ def score(r):
         + (2 if r.get("Email_Valid") == "yes" else 0)
 
 
-def region_of(city):
+def region_of(city, market=None):
+    code = country(market).alpha_2
+    if code != "IN":
+        return code
     for reg, cities in REGION.items():
         if city in cities:
             return reg
-    return ""
+    return code
 
 
 def save(rows, path, title):
@@ -72,8 +75,10 @@ def main():
         os.remove(old)                         # only this name's previous packs
     save(rows, os.path.join(a.out, f"{a.name}_All.xlsx"), f"{a.name}: all records")
     print(f"All: {len(rows)}")
-    for reg in REGION:
-        sub = [r for r in rows if region_of(r.get("City", "")) == reg]
+    groups = {}
+    for row in rows:
+        groups.setdefault(region_of(row.get("City", ""), row.get("Country")), []).append(row)
+    for reg, sub in groups.items():
         if not sub:
             continue
         save(sub, os.path.join(a.out, f"{a.name}_{reg}.xlsx"), f"{a.name}: {reg}")

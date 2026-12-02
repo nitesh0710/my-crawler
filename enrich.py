@@ -17,7 +17,8 @@ from urllib.parse import urlparse
 from deps import require, fail
 
 EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
-PHONE_RE = re.compile(r"(?<!\d)(?:\+?91[\s-]?)?0?([6-9]\d{4}[\s-]?\d{5})(?!\d)")
+from markets import country, phone, phonenumbers
+
 GST_RE = re.compile(r"\b\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]\b")
 BAD_EMAIL = re.compile(r"\.(png|jpe?g|gif|webp|svg|css|js)$|example\.(com|org|net)$|sentry|wixpress|domain\.com|yourmail|"
                        r"email\.com|acme\.com|test@|user@|name@|yourname|xyz\.com|abc\.com|company\.com|@2x", re.I)
@@ -26,10 +27,10 @@ DIRECTORIES = ("indiamart.", "justdial.", "tradeindia.", "facebook.", "instagram
 CONTACT_HINT = re.compile(r"contact|about|reach|enquir|inquir", re.I)
 PRODUCT_HINT = re.compile(r"product|range|catalog", re.I)
 SIZE_RE = re.compile(r"(?:Total\s+)?Number\s+of\s+Employees\W{0,10}((?:Upto|Up to|Below)?\s*\d[\d,]*\s*(?:to\s*\d[\d,]*)?\s*People)", re.I)
-FIELDS = ["Company", "Trade", "City", "Phone", "Extra_Phones", "Email", "Email_Valid", "Website",
+FIELDS = ["Company", "Country", "Trade", "City", "Phone", "Extra_Phones", "Email", "Email_Valid", "Website",
           "Website_Type", "Products", "Employees", "GSTIN", "LinkedIn", "Facebook", "Instagram", "Contact_Page",
           "Rating", "Page_Title", "Website_Status"]
-ALIASES = {"company": "Company", "name": "Company", "company name": "Company", "title": "Company",
+ALIASES = {"country": "Country","company": "Company", "name": "Company", "company name": "Company", "title": "Company",
            "website": "Website", "url": "Website", "web site": "Website", "site": "Website",
            "phone": "Phone", "mobile": "Phone", "city": "City", "trade": "Trade", "query": "Trade",
            "rating": "Rating", "category": "Category"}
@@ -45,11 +46,6 @@ def mx_ok(domain):
         ok = False
     _mx_cache[domain] = ok
     return ok
-
-
-def norm_phone(p):
-    d = re.sub(r"\D", "", p)
-    return d[-10:] if len(d) >= 10 and d[-10] in "6789" else ""
 
 
 def site_type(url):
@@ -142,6 +138,7 @@ async def crawl_site(fetcher, website, max_pages):
 
 
 async def enrich_row(row, fetcher, sem, max_pages, check_mx):
+    row["Country"] = country(row.get("Country")).alpha_2
     url = (row.get("Website") or "").strip()
     row.update(Email="", Email_Valid="", Extra_Phones="", GSTIN="", Products="", Page_Title="",
                LinkedIn="", Facebook="", Instagram="", Contact_Page="", Employees="",
@@ -165,10 +162,11 @@ async def enrich_row(row, fetcher, sem, max_pages, check_mx):
     row["Email"] = ", ".join(mails)
     if mails:
         row["Email_Valid"] = ("yes" if mx_ok(mails[0].split("@")[1]) else "no") if check_mx else "unchecked"
-    phones = {norm_phone(m) for m in PHONE_RE.findall(data["text"])} - {"", norm_phone(row.get("Phone", ""))}
+    matches = phonenumbers.PhoneNumberMatcher(data["text"], row["Country"], leniency=phonenumbers.Leniency.POSSIBLE)
+    phones = {phone(m.raw_string, row["Country"]) for m in matches} - {"", phone(row.get("Phone"), row["Country"])}
     row["Extra_Phones"] = ", ".join(sorted(phones)[:3])
     g = GST_RE.findall(data["text"]) or GST_RE.findall(data["html"])
-    row["GSTIN"] = g[0] if g else ""
+    row["GSTIN"] = g[0] if g and row["Country"] == "IN" else ""
     row["Page_Title"] = data["title"][:120]
     row["Products"] = products_from(data["headings"], data["title"], data["desc"], row.get("Company", ""))
     sz = SIZE_RE.search(data["text"])

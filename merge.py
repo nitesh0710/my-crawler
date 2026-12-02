@@ -10,12 +10,13 @@ import csv, os, re, sys
 from urllib.parse import urlparse
 
 from deps import fail
+from markets import country, phone as normalize_phone
 
-ALIASES = {"company": "Company", "name": "Company", "company name": "Company", "title": "Company",
+ALIASES = {"country": "Country","company": "Company", "name": "Company", "company name": "Company", "title": "Company",
            "website": "Website", "url": "Website", "web site": "Website", "site": "Website",
            "phone": "Phone", "mobile": "Phone", "city": "City", "trade": "Query", "query": "Query",
            "segment": "Query", "category": "Category", "rating": "Category"}
-FIELDS = ["Company", "Phone", "Category", "Website", "City", "Query"]
+FIELDS = ["Company", "Phone", "Category", "Website", "City", "Country", "Query"]
 
 
 def domain(web):
@@ -48,7 +49,8 @@ def main(out, files):
                         r[key] = (v or "").strip()
                 if not r.get("Company"):
                     continue
-                phone = re.sub(r"\D", "", r.get("Phone", ""))[-10:]
+                region = country(r.get("Country")).alpha_2
+                phone = normalize_phone(r.get("Phone"), region)
                 web = r.get("Website", "")
                 dom = domain(web)
                 if (phone and phone in seen_p) or (dom and "indiamart" not in dom and dom in seen_d):
@@ -61,7 +63,7 @@ def main(out, files):
                 cat = r.get("Category", "")
                 rating = f"{float(cat):.1f}" if re.fullmatch(r"\d(\.\d+)?", cat) else ""
                 rows.append({"Company": r["Company"], "Phone": phone, "Website": web, "City": r.get("City", ""),
-                             "Query": r.get("Query", ""), "Category": rating})
+                             "Country": region, "Query": r.get("Query", ""), "Category": rating})
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     with open(out, "w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=FIELDS); w.writeheader(); w.writerows(rows)
