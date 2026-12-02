@@ -1,12 +1,18 @@
+# environments and caches
 .venv/
 __pycache__/
 *.pyc
-# never commit scraped data, outputs or outreach files
-data/
+# never commit scraped data, results, outreach files or personal settings
 output/
+data/
 packs/
 sales/
+messages/
+tools/
+settings.local.json
+do_not_contact.csv
+tracker.csv
+.env
 *.log
 *.pid
 *.exe
-.env

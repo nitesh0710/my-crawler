@@ -1,15 +1,18 @@
-"""Cut the enriched master file into sellable packs and free samples.
+"""Cut an enriched (and cleaned) file into Excel packs and free samples.
 
-Usage: .venv\\Scripts\\python.exe make_packs.py output\\<master>.csv
-Writes to packs\\: All_India, one file per region, and a 20-row free sample per region
-(the sample holds the most complete records, so it shows the product at its best).
+Usage: python make_packs.py <enriched.csv> [--out packs] [--name Leads] [--sample 20]
+
+Writes <out>/<name>_All.xlsx, one <name>_<Region>.xlsx per region with rows, and
+<name>_Sample_<Region>.xlsx (the most complete rows first). Regions are Indian cities by default;
+edit REGION below for other markets. Rows whose city is not in REGION stay in the _All file only.
+Re-running replaces this name's earlier pack files in <out>; other files are left alone.
 """
-import csv, os, sys
-from openpyxl import Workbook
-from openpyxl.styles import Font, PatternFill
+import argparse, csv, glob, os
+
+from deps import fail, require
 
 REGION = {
-    "North": ["Delhi", "Noida", "Faridabad", "Ludhiana", "Jaipur", "Gurugram", "Ghaziabad", "Kanpur", "Lucknow"],
+    "North": ["Delhi", "New Delhi", "Noida", "Faridabad", "Ludhiana", "Jaipur", "Gurugram", "Ghaziabad", "Kanpur", "Lucknow"],
     "West": ["Mumbai", "Ahmedabad", "Rajkot", "Pune", "Surat", "Vadodara"],
     "South": ["Chennai", "Coimbatore", "Bengaluru", "Hyderabad"],
     "East": ["Kolkata", "Howrah"],
@@ -18,17 +21,22 @@ REGION = {
 COLS = ["Company", "Trade", "City", "Phone", "Extra_Phones", "Email", "Email_Valid", "Website",
         "Products", "Employees", "GSTIN", "LinkedIn", "Facebook", "Instagram", "Contact_Page", "Rating"]
 
+
 def score(r):
     return sum(bool(r.get(k)) for k in ("Email", "Website", "Products", "GSTIN", "Extra_Phones", "Employees", "LinkedIn")) \
         + (2 if r.get("Email_Valid") == "yes" else 0)
+
 
 def region_of(city):
     for reg, cities in REGION.items():
         if city in cities:
             return reg
-    return "Other"
+    return ""
+
 
 def save(rows, path, title):
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill
     wb = Workbook(); ws = wb.active; ws.title = "Leads"
     ws.append(COLS)
     for c in ws[1]:
@@ -47,23 +55,31 @@ def save(rows, path, title):
     a.column_dimensions["A"].width = 22; a.column_dimensions["B"].width = 70
     wb.save(path)
 
-def main(master):
-    with open(master, encoding="utf-8-sig") as f:
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("master"); ap.add_argument("--out", default="packs"); ap.add_argument("--name", default="Leads")
+    ap.add_argument("--sample", type=int, default=20)
+    a = ap.parse_args()
+    require("openpyxl")
+    if not os.path.isfile(a.master):
+        fail(f"file not found: {a.master}")
+    with open(a.master, encoding="utf-8-sig", newline="") as f:
         rows = [r for r in csv.DictReader(f) if r.get("Phone") or r.get("Email")]
     rows.sort(key=score, reverse=True)
-    os.makedirs("packs", exist_ok=True)
-    save(rows, "packs/All_India_Fan_Motor_Manufacturers.xlsx", "All-India fan, motor, cooler & pump manufacturers")
-    print(f"All_India: {len(rows)}")
-    for f in os.listdir("packs"):
-        if "Other" in f:
-            os.remove(os.path.join("packs", f))
-    for reg in REGION:   # rows with unknown city stay in the All-India pack only
+    os.makedirs(a.out, exist_ok=True)
+    for old in glob.glob(os.path.join(glob.escape(a.out), glob.escape(a.name) + "_*.xlsx")):
+        os.remove(old)                         # only this name's previous packs
+    save(rows, os.path.join(a.out, f"{a.name}_All.xlsx"), f"{a.name}: all records")
+    print(f"All: {len(rows)}")
+    for reg in REGION:
         sub = [r for r in rows if region_of(r.get("City", "")) == reg]
         if not sub:
             continue
-        save(sub, f"packs/{reg}_India_Fan_Motor_Manufacturers.xlsx", f"{reg} India fan & motor manufacturers")
-        save(sub[:20], f"packs/FREE_SAMPLE_{reg}_20.xlsx", f"Free sample: 20 {reg} India manufacturers")
+        save(sub, os.path.join(a.out, f"{a.name}_{reg}.xlsx"), f"{a.name}: {reg}")
+        save(sub[: a.sample], os.path.join(a.out, f"{a.name}_Sample_{reg}.xlsx"), f"{a.name}: free sample, {reg}")
         print(f"{reg}: {len(sub)} (emails {sum(1 for r in sub if r.get('Email'))})")
 
+
 if __name__ == "__main__":
-    main(sys.argv[1])
+    main()

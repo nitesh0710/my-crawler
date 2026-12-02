@@ -1,0 +1,2 @@
+# Optional: render JavaScript-only websites. After installing, run:  python -m playwright install chromium
+playwright==1.65.3

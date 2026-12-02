@@ -1,0 +1,9 @@
+Company,Website,Phone,City,Trade
+Acme Fans Pvt Ltd,http://acme-fans.example/,9000000001,Pune,Ceiling fans
+Bharat Motors,http://www.bharat-motors.example,9000000002,Chennai,Electric motors
+Acme Fans (duplicate listing),acme-fans.example,90000 00001,Pune,Ceiling fans
+Offline Pumps Co,http://offline-pumps.example/,9000000003,Indore,Pumps
+Script Coolers,http://script-coolers.example/,9000000004,Delhi,Air coolers
+Private Castings,http://private-castings.example/,9000000005,Kolkata,Castings
+Directory Listing Only,https://www.indiamart.com/demo-supplier/,9000000006,Mumbai,Bearings
+No Website Traders,,9000000007,Delhi,Copper wire

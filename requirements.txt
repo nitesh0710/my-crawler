@@ -1,3 +1,5 @@
-crawl4ai==0.9.6
-dnspython==2.9.2
+httpx==0.29.0
+beautifulsoup4==4.15.0
 openpyxl==3.1.5
+dnspython==2.9.2
+truststore==0.10.5

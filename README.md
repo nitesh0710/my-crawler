@@ -1,63 +1,154 @@
 # my-crawler
 
-Turn Google Maps searches into a clean, enriched B2B lead list: company, phone, verified email,
-website, products, GSTIN, company size and social links, split into regional Excel packs.
+Turn a list of companies (or Google Maps searches) into a clean B2B lead list: company, phone,
+email, website, products, GSTIN, company size and social links, exported to CSV and Excel packs.
 
-Queries are plain text, so any industry or city works.
+Built and tested on Windows with Python 3.12. The default workflow uses no paid service.
 
 ```
-Google Maps search ──> convert_gosom.py ──> merge.py ──> enrich.py ──> clean.py ──> make_packs.py
-  (queries.txt)          normalise          de-dupe       crawl each      fix and       regional
-                                            phone/domain  website         verify        Excel packs
-                                                                          emails
+your CSV ─────────────────────────────┐
+                                      ├─> merge.py ─> enrich.py ─> clean.py ─> make_packs.py ─> (make_messages.py)
+Google Maps queries ─> scraper ─> convert_gosom.py ┘   de-dupe     visit each    fix and      Excel packs      WhatsApp
+          (optional, external tool)                                 website       verify                        drafts only
+                                                                                  emails
 ```
 
-## What each step does
+## Setup (Windows PowerShell)
 
-| Script | Does |
-| --- | --- |
-| `convert_gosom.py` | Converts Google Maps scraper CSV output into a simple table (`mfr` mode for companies, `buyers` mode for supplier targets). |
-| `merge.py` | Merges several CSVs, de-duplicating by phone, then by website domain. |
-| `enrich.py` | Crawls each company's homepage plus up to 2 contact/product pages. Extracts emails (with an MX check), extra phones, GSTIN, products, employee count, LinkedIn/Facebook/Instagram, contact page and site type. Retries blocked sites in stealth mode, respects robots.txt, and skips directory sites (IndiaMART, JustDial...). |
-| `clean.py` | Removes placeholder, platform and web-designer emails, fixes encoding junk (`u003e`, `%20`), keeps own-domain or free-provider addresses, re-checks MX. |
-| `make_packs.py` | Builds an all-India Excel file, one file per region and a 20-row free sample per region (most complete rows first). |
-| `make_messages.py` | Picks best-fit buyers and writes personalised WhatsApp first-contact drafts with click-to-send `wa.me` links. It never sends anything. |
-
-## Setup
-
-Python 3.12:
-
-```bash
-pip install -r requirements.txt
-crawl4ai-setup            # installs the headless browser
+```powershell
+git clone https://github.com/nitesh0710/my-crawler.git
+cd my-crawler
+py -3.12 -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-Step 1 also needs the `google_maps_scraper` binary from https://github.com/gosom/google-maps-scraper/releases.
+If PowerShell refuses to run scripts, run them as `powershell -ExecutionPolicy Bypass -File .\run_pipeline.ps1 ...`.
+
+Optional, for websites that only show content with JavaScript:
+
+```powershell
+.venv\Scripts\python.exe -m pip install -r requirements-browser.txt
+.venv\Scripts\python.exe -m playwright install chromium
+```
 
 ## Run
 
-```bash
-# 1. Scrape Google Maps (one query per line)
-google_maps_scraper -input examples/queries.txt -results data/mfr_raw.csv -depth 1 -c 2 -exit-on-inactivity 3m
+**1. Demo (offline, about 10 seconds).** Runs the whole pipeline on fictional websites served locally.
+All demo companies, domains (`.example`) and phone numbers (`90000 0000x`) are made up; don't send the demo drafts.
 
-# 2. Convert, merge, enrich, clean, pack
-python convert_gosom.py mfr data/mfr_raw.csv examples/queries.txt data/mfr.csv
-python merge.py data/all.csv data/mfr.csv
-python enrich.py data/all.csv output/Leads --concurrency 3      # add --limit 20 for a test run
-python clean.py output/Leads.csv
-python make_packs.py output/Leads.csv
-
-# 3. Optional: outreach drafts
-SENDER_NAME="Your Name" BRAND_NAME="Your Agency" python make_messages.py 20
+```powershell
+powershell -ExecutionPolicy Bypass -File .\run_pipeline.ps1 -Demo -Messages
 ```
 
-On Windows, `run_pipeline.ps1 -Queries examples\queries.txt` chains step 2. On 8 GB of RAM keep `--concurrency` at 2–3.
+**2. Your own company list (CSV mode, no scraper needed):**
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\run_pipeline.ps1 -InputCsv "C:\My Data\companies.csv" -Name MyLeads
+```
+
+**3. Google Maps discovery (Maps mode, needs the external scraper, see below):**
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\run_pipeline.ps1 -Mode maps -Queries my_queries.txt -Name MyLeads
+```
+
+Useful options: `-Limit 200` (rows enriched, `0` = all), `-Concurrency 3`, `-NoMx` (skip the email-domain
+check), `-Browser off`, `-Messages -MessageCount 20`, `-OutDir D:\leads`.
+The script stops with a non-zero exit code if any step fails.
+
+## Input CSV format
+
+| Column | Required | Notes |
+| --- | --- | --- |
+| `Company` | yes | also accepted: `Name`, `Company Name` |
+| `Website` | yes (may be empty per row) | `https://acme.com`, `acme.com` or `www.acme.com`; also accepted: `URL`, `Site` |
+| `Phone` | no | used for de-duplication and WhatsApp drafts |
+| `City` | no | used for regional packs |
+| `Trade` | no | what the company does; also accepted: `Query` |
+
+UTF-8 with or without BOM (Excel's "CSV UTF-8" works). Header names are case-insensitive.
+Example: [`examples/companies.csv`](examples/companies.csv) (fictional companies).
+Your input file is never modified.
+
+## Output
+
+Everything for a run goes to `output\<Name>\`:
+
+| File | Contents |
+| --- | --- |
+| `<Name>.csv`, `<Name>.xlsx` | the enriched, cleaned master list (Excel has an About sheet) |
+| `packs\<Name>_All.xlsx` | all rows with a phone or email, most complete first |
+| `packs\<Name>_<Region>.xlsx`, `packs\<Name>_Sample_<Region>.xlsx` | per-region packs and 20-row samples (Indian cities; edit `REGION` in `make_packs.py` for other markets) |
+| `messages\messages_1-20.md/.csv` | WhatsApp drafts with wa.me links (only with `-Messages`) |
+| `work\` | intermediate files (merged input, raw Maps results) |
+
+Added columns: `Email`, `Email_Valid` (`yes`/`no` = the domain has an MX record, `unchecked` with `-NoMx`),
+`Extra_Phones`, `GSTIN`, `Products`, `Employees`, `LinkedIn`, `Facebook`, `Instagram`, `Contact_Page`,
+`Website_Type` (`own`, `directory`, `none`) and `Website_Status` (`ok`, `ok (browser)`, `HTTP 404`,
+`domain not found`, `timeout`, `blocked by robots.txt`, ...). A failed website is recorded and the run continues.
+Re-running the same input rewrites the same files; nothing is appended.
+
+## How enrichment works
+
+`enrich.py` visits the homepage and up to two linked contact/product pages per company (`fetcher.py`):
+
+- plain HTTP(S) requests with `httpx`, 15 s timeout, 1 retry, max 5 redirects, max 2 MB per page, HTML only
+- respects `robots.txt`; never visits directory sites (IndiaMART, JustDial, Facebook...)
+- uses the Windows certificate store (`truststore`), so sites with incomplete certificate chains work like in a browser
+- if a page is almost empty but full of scripts and Playwright is installed, it is rendered in headless Chromium
+- emails are taken from page text, HTML and `mailto:` links, then `clean.py` keeps only addresses on the
+  company's own domain or a public mail provider and drops placeholders and web-designer credits
+
+Measured on 20 real Indian manufacturer websites (same input, concurrency 3, MX check on), against the
+previous Crawl4AI-based version: 17 vs 10 sites fetched, 11 vs 7 emails, 14 vs 7 contact pages, 36.9 s vs 178.7 s.
+
+## Google Maps mode
+
+Maps mode runs [gosom/google-maps-scraper](https://github.com/gosom/google-maps-scraper), a separate
+open-source program that is **not included** in this repository.
+
+1. Download the Windows executable (the release file ending in `windows-amd64.exe`) from
+   https://github.com/gosom/google-maps-scraper/releases
+2. Save it as `tools\google-maps-scraper.exe` in this folder (ignored by Git), or pass `-ScraperExe <path>`,
+   or set the `GMAPS_SCRAPER_EXE` environment variable.
+3. Write one search per line in a text file, e.g. `plastic moulding company in Pune, India`
+   (see [`examples/queries.txt`](examples/queries.txt)).
+
+The runner calls `google-maps-scraper.exe -input <queries> -results <csv> -depth 1 -c 2 -exit-on-inactivity 3m`
+with telemetry disabled, then `convert_gosom.py` turns the result into the CSV-mode input. The adapter is
+tested against the scraper's CSV format (36/37 columns, `complete_address` JSON, random `input_id`), as produced
+by v1.18.3; upstream's latest release is v1.30.1. If a run returns no listings (no results, or Google showed a
+CAPTCHA/consent page) the pipeline stops with exit code 4; wait and retry with fewer queries.
+
+Scraping Google Maps may conflict with Google's terms of service. Use it at your own risk, at low volume, or use
+CSV mode with lists you are allowed to use.
+
+## WhatsApp drafts
+
+`make_messages.py` (or `-Messages`) writes drafts from `examples/message_template.txt`
+(placeholders `{sender} {brand} {company} {city} {region} {trade}`). It never sends anything.
+Set your name once by copying `settings.example.json` to `settings.local.json` (ignored by Git), or set
+`SENDER_NAME` and `BRAND_NAME`. Numbers in `do_not_contact.csv` or `tracker.csv` in this folder are skipped.
+
+## Tests
+
+```powershell
+.venv\Scripts\python.exe -m unittest discover -s tests -v
+```
+
+Offline end-to-end tests on fictional data: contact-page discovery, a `mailto:`-only email, a duplicate row,
+failed and refused websites, robots.txt, BOM input, the Maps adapter, message drafts, the PowerShell runner and
+(when Playwright is installed) the browser fallback.
 
 ## Use responsibly
 
-- Collect business contacts only, from public listings and the companies' own websites.
-- Honour opt-outs: `make_messages.py` skips anyone in `sales/do_not_contact.csv`.
-- Send outreach by hand and in small numbers, and follow local data-protection and anti-spam law.
+Collect business contacts only. Honour opt-outs, send outreach by hand and in small numbers, and follow
+local data-protection and anti-spam law (in India, the DPDP Act and TRAI rules).
+
+## Built with
+
+httpx, Beautiful Soup, openpyxl, dnspython, truststore and, optionally, Playwright, installed from PyPI by
+`requirements*.txt`. No third-party code is copied into this repository.
 
 ## License
 

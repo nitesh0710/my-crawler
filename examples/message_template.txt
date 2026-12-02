@@ -1,0 +1,3 @@
+Hello, I'm {sender} from {brand}. We compile verified B2B contact lists of manufacturers and their suppliers.
+
+Since {company} in {city} works in {trade}, I can send you a free sample of 20 relevant companies so you can check the quality. Shall I send it?
