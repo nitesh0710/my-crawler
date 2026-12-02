@@ -1,5 +1,7 @@
 # my-crawler
 
+![my-crawler — Global business discovery](assets/banner.webp)
+
 Turn a list of companies (or Google Maps searches) into a clean B2B lead list: company, phone,
 email, website, products, GSTIN, company size and social links, exported to CSV and Excel packs.
 
